@@ -7,29 +7,37 @@ It is the push-side data layer for the Home Assistant integration in
 
 **PyPI name:** ``py-atmos-serial``. Import as ``import pyatmos_serial``.
 
-**Status:** ``2026.9.0a1`` sketch, published to reserve the PyPI name. The port, the byte buffer, and the update bus exist.
-Frame layout, checksum, baud, and the register map have not been
-reverse-engineered. ``decode_frames`` raises ``ProtocolUnknownError`` for any
-non-empty buffer. ``CODEC_IMPLEMENTED`` is ``False``.
+**Status:** the frame codec is implemented and backed by a captured fixture, so
+``CODEC_IMPLEMENTED`` is ``True``. ``decode_frames`` now parses the controller's
+info push and returns raw register observations. The library is still
+listen-only; it never transmits.
 
 What works today
 ----------------
 
-* ``SerialSettings`` checks the port name and baud rate.
-  8N1 is only a UART placeholder, not a captured bus setting.
+* ``SerialSettings`` checks the port name and baud rate. The bus runs at
+  **57600 8E1**; ``SerialSettings`` still defaults to 8N1, so set the parity
+  explicitly for this bus.
 * ``SerialPortSource`` opens a serial port and reads it
   without blocking the event loop.
-* ``AtmosSerialFeed`` counts bytes and would publish
-  ``RegisterUpdate`` when a decoder emits a frame.
-  Until then it publishes nothing and keeps the listen loop alive.
+* ``decode_frames`` validates the frame markers, the CRC8 header, and the
+  CRC16/XMODEM payload, reassembles an info block that spans several frames,
+  and emits one ``BusFrame`` per known caption line.
+* ``AtmosSerialFeed`` publishes a ``RegisterUpdate`` when a register's raw word
+  changes, and keeps the listen loop alive otherwise.
 
 What this library does not do
 -----------------------------
 
-It does not guess opcodes, CRC polynomials, or register ids. It does not
-transmit on the bus. Home Assistant should treat raw bytes as "the port is
-alive", and a decoded register update as the only signal that serial data is
-fresh enough to prefer over the WG1000 poll.
+It keeps values **raw**: ``register_id`` is the controller's caption id and
+``value`` is an ``int`` (numeric lines in tenths of the unit, on/off lines as
+the text-reference word ``2007``/``2008``). The map from a caption id to a human
+name, unit, and scale lives in the Home Assistant integration, not here.
+
+It does not transmit on the bus, and it does not yet decode the binary
+circuit-table block (the comfort/setback setpoints the WG1000 search frame
+carries). The caption ids were observed on an AC16D (``PRG 2.00`` and
+``2.06.01``); treat model-specific ids as provisional until cross-checked.
 
 Development
 -----------
